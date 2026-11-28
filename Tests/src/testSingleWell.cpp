@@ -159,7 +159,10 @@ TEST(SingleWellSystemTest,PolymorphicInterfaceAndPotential) {
     );
 
     EXPECT_DOUBLE_EQ(system->potential(0.0), -10.0);
+    EXPECT_EQ(system->potential(-1.0), -10.0);
     EXPECT_DOUBLE_EQ(system->potential(1.0), -10.0);
+    EXPECT_EQ(system->potential(std::nextafter(-1.0, -2.0)), 0.0);
+    EXPECT_EQ(system->potential(std::nextafter(1.0, 2.0)), 0.0);
     EXPECT_DOUBLE_EQ(system->potential(1.5), 0.0);
     EXPECT_DOUBLE_EQ(system->potentialMinimum(), -10.0);
 

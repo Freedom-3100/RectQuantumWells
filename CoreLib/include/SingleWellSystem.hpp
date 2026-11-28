@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "Entity/PotentialProfile.hpp"
 #include "QuantumSystem.hpp"
 #include "SingleWellSolver.hpp"
 
@@ -20,7 +21,8 @@ struct SingleWellParameters {
  * @brief Одиночная прямоугольная квантовая яма.
  *
  * Объект неизменяемый: при смене параметров создаётся новый.
- * Недопустимые параметры (V0 <= 0, a <= 0) приводят к std::invalid_argument в конструкторе.
+ * Глубина и полуширина должны быть конечными и положительными.
+ * При недопустимых параметрах конструктор бросает std::invalid_argument.
  */
 class SingleWellSystem final : public QuantumSystem {
 public:
@@ -43,6 +45,7 @@ public:
 private:
     SingleWellParameters m_parameters;
     std::shared_ptr<const SingleWellSolver> m_solver;
+    PotentialProfile m_profile;
 };
 
 #endif //RECTQUANTUMWELLS_SINGLEWELLSYSTEM_HPP

@@ -18,6 +18,7 @@ add_executable(CoreLibTests
         src/testIntegral.cpp
         src/testBracketFinder.cpp
         src/testSingleWell.cpp
+        src/testPotentialProfile.cpp
 )
 
 target_link_libraries(CoreLibTests
