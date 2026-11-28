@@ -2,6 +2,82 @@
 
 Приложение на C++20 и Qt 6 для расчёта связанных состояний одномерной прямоугольной квантовой ямы. Сейчас реализована одиночная симметричная яма. Этот документ задаёт порядок подготовки ядра и интерфейса к двум ямам и критерии проверки каждого изменения.
 
+<a id="setup"></a>
+
+## Установка и запуск
+
+Ниже приведена сборка из исходников для macOS и Windows x64. Понадобятся Git, CMake **3.24 или новее**, компилятор C++20 и интернет для первой конфигурации. В режиме vcpkg манифест выбирает Qt Base **6.11.2** для интерфейса и GoogleTest **1.14.0** для тестов. QCustomPlot **2.1.1** CMake скачивает при сборке интерфейса и сверяет с SHA-256. Первая сборка с Qt может занять заметное время. [Манифест](vcpkg.json) · [Конфигурация UI](UI/CMakeLists.txt) · [CMake и vcpkg](https://learn.microsoft.com/en-us/vcpkg/users/buildsystems/cmake-integration)
+
+Если репозитория ещё нет, клонируй ветку с интерфейсом и манифестом. На момент написания это `feature`.
+
+```sh
+git clone --branch feature https://github.com/Freedom-3100/RectQuantumWells.git
+cd RectQuantumWells
+```
+
+### macOS
+
+1. Установи Xcode Command Line Tools, если их ещё нет (`xcode-select --install`), и проверь команду `cmake --version`. В CLion можно использовать поставляемый с IDE CMake. Для команд в терминале `cmake` должен быть доступен в нём. [Инструкция Apple](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+2. Установи vcpkg один раз вне проекта. Если каталог уже есть, используй путь к существующей установке.
+
+   ```sh
+   mkdir -p "$HOME/tools"
+   git clone --branch 2026.10.16 https://github.com/microsoft/vcpkg.git "$HOME/tools/vcpkg"
+   "$HOME/tools/vcpkg/bootstrap-vcpkg.sh"
+   "$HOME/tools/vcpkg/vcpkg" version
+   ```
+
+3. Из корня проекта собери и запусти приложение.
+
+   ```sh
+   cmake -S . -B build/macos \
+     -DCMAKE_TOOLCHAIN_FILE="$HOME/tools/vcpkg/scripts/buildsystems/vcpkg.cmake" \
+     -DCMAKE_BUILD_TYPE=Release -DBUILD_UI=ON -DBUILD_TESTS=OFF
+   cmake --build build/macos --parallel
+   ./build/macos/UI/QuantumWellsUI
+   ```
+
+### Windows x64
+
+1. Установи Git for Windows, CMake и Build Tools из строки **Current** в таблице загрузок Visual Studio 2022. В установщике выбери **Desktop development with C++** с MSVC v143 и Windows SDK. Qt 6.11 поддерживает Windows 10 x64 от версии 1809 и Windows 11 x64. [Загрузка Build Tools 2022](https://learn.microsoft.com/en-us/visualstudio/releases/2022/release-history#evergreen-bootstrappers) · [Инструменты MSVC](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line?view=msvc-170#download-and-install-the-tools) · [Требования Qt 6.11](https://doc.qt.io/qt-6.11/windows.html#supported-configurations)
+2. В PowerShell установи vcpkg вне проекта. Пример использует доступный для записи каталог `C:\dev`. Если vcpkg уже установлен в другом месте, возьми его путь для следующей команды CMake.
+
+   ```powershell
+   New-Item -ItemType Directory -Force C:\dev | Out-Null
+   git clone --branch 2026.10.16 https://github.com/microsoft/vcpkg.git C:\dev\vcpkg
+   & 'C:\dev\vcpkg\bootstrap-vcpkg.bat'
+   & 'C:\dev\vcpkg\vcpkg.exe' version
+   ```
+
+3. Из корня проекта в PowerShell собери и запусти приложение.
+
+   ```powershell
+   cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64 `
+     "-DCMAKE_TOOLCHAIN_FILE=C:/dev/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+     -DVCPKG_TARGET_TRIPLET=x64-windows -DBUILD_UI=ON -DBUILD_TESTS=OFF
+   cmake --build build/windows --config Release --parallel
+   .\build\windows\UI\Release\QuantumWellsUI.exe
+   ```
+
+Если при запуске Qt сообщает о плагине `qwindows`, найди `platforms\qwindows.dll` в папке Qt внутри `build/windows/vcpkg_installed/x64-windows`. В текущем PowerShell задай `$env:QT_PLUGIN_PATH` равным пути к папке, которая содержит `platforms`, и повтори запуск. Для команды выше нужен Release-плагин. [Поиск плагинов Qt](https://doc.qt.io/qt-6.11/deployment-plugins.html)
+
+### Запуск из CLion
+
+Открой корень репозитория как проект CMake. В **Settings → Build, Execution, Deployment → CMake** создай профиль с отдельным каталогом сборки, например `cmake-build-vcpkg`. В **CMake options** добавь `-DCMAKE_TOOLCHAIN_FILE=<путь к vcpkg>/scripts/buildsystems/vcpkg.cmake` и флаги нужного режима. На Windows выбери toolchain **Visual Studio**. После конфигурации выбери цель **QuantumWellsUI** и нажми Run. [Интеграция vcpkg с CLion](https://learn.microsoft.com/en-us/vcpkg/users/buildsystems/cmake-integration#clion)
+
+### Режимы сборки и проверка
+
+| Что нужно | Флаги CMake |
+| --- | --- |
+| Запуск приложения | `-DBUILD_UI=ON -DBUILD_TESTS=OFF` |
+| Приложение и тесты | `-DBUILD_UI=ON -DBUILD_TESTS=ON` |
+| Ядро и тесты | `-DBUILD_UI=OFF -DBUILD_TESTS=ON` |
+| Только библиотека ядра | `-DBUILD_UI=OFF -DBUILD_TESTS=OFF` |
+
+После сборки с тестами запусти `ctest --test-dir build/macos --output-on-failure` на macOS либо `ctest --test-dir build/windows -C Release --output-on-failure` на Windows. Для быстрой проверки интерфейса выбери глубину 10 эВ и полуширину 1 нм. Текущая реализация показывает 11 связанных уровней.
+
+Если Qt уже установлен системно, собери проект без параметра `CMAKE_TOOLCHAIN_FILE` в новом каталоге, например `build/system`. Для нестандартного пути к Qt передай `-DCMAKE_PREFIX_PATH=<путь к Qt>`. В этом режиме CMake скачивает GoogleTest при включённых тестах. Для офлайн-сборки можно указать локальные исходники через `FETCHCONTENT_SOURCE_DIR_GOOGLETEST` и `FETCHCONTENT_SOURCE_DIR_QCUSTOMPLOT`. [Загрузка зависимостей в CMake](https://cmake.org/cmake/help/latest/module/FetchContent.html)
+
 ## Порядок работы
 
 [Этап 0](#baseline) пройден. Миша начинает с [профиля потенциала](#architecture-model), Артём — с [линий уровней на графике](#ui-levels). Эти PR можно вести параллельно.
@@ -479,7 +555,7 @@ main.cpp            -> SolveOptions -> solve()
 | --- | --- |
 | Опция `BUILD_UI` из корневого `CMakeLists.txt` | **Можно перенести сейчас отдельным PR.** Это самостоятельное изменение сборки, которое позволяет проверять ядро с `-DBUILD_UI=OFF`. Переносится только изменение в корневом файле. [CMakeLists.txt](CMakeLists.txt#L7) |
 | `a976470` (`Add single well realization`) | **Цельный кандидат на рабочую базу одиночной ямы.** Включает CoreLib, тесты, UI и конфигурацию сборки. Подходит для `main`, если команда принимает известные численные ограничения как статус предварительной версии. Если `main` служит веткой корректного расчёта, держать этот коммит в рабочей базе команды до численных критериев [М4](#numeric-roots) и [М5](#numeric-single). |
-| `bbdc314` (`tets Merge Requests`) | **Оставить в рабочей истории.** Изменение состоит из настройки IDE с абсолютными путями Homebrew и проверочного комментария. Для общей сборки используется CMake. [Настройка IDE](.idea/QtSettings.xml) · [Проверочный комментарий](CoreLib/include/QuantumSystem.hpp#L13) |
+| `bbdc314` (`tets Merge Requests`) | **Оставить в рабочей истории.** Изменение состоит из настройки IDE с абсолютными путями Homebrew и проверочного комментария. Для общей сборки используется CMake, локальные настройки IDE покрывает [корневой .gitignore](.gitignore). [Проверочный комментарий](CoreLib/include/QuantumSystem.hpp#L13) |
 | Этот README и будущие правки UI или ядра | README можно включать вместе с базой одиночной ямы, поскольку он ссылается на файлы из `a976470`. Последующие работы идут отдельными PR по разделам задач Миши и Артёма. |
 
 Для отдельного PR сборки можно создать ветку от свежей `main` и перенести один файл из `feature`. Вариант с `BUILD_UI=ON` на исходной `main` использует заготовку приложения. Команда `git show main:UI/src/main.cpp` показывает, что в той версии ещё нет точки входа. Полноценный интерфейс появляется в `a976470`. Если принято решение включить `a976470` целиком, отдельный перенос опции уже не требуется, она входит в этот коммит.
@@ -490,23 +566,7 @@ main.cpp            -> SolveOptions -> solve()
 
 ## 0. Исходные сценарии — проверка пройдена
 
-Возвращаться к ручному воспроизведению как к отдельному этапу не требуется. Ниже сохранены команды сборки для проверки PR и исходные данные для тестов соответствующих исправлений.
-
-### Сборка и тесты
-
-Используй компилятор с поддержкой C++20 и CMake. Для сборки с интерфейсом нужны Qt 6 Widgets и PrintSupport. CMake загружает GoogleTest и QCustomPlot при первой конфигурации соответствующей цели. Для интерфейса рекомендуется CMake 3.24 или новее из-за параметра `DOWNLOAD_EXTRACT_TIMESTAMP`. [Основная конфигурация](CMakeLists.txt) · [Конфигурация UI](UI/CMakeLists.txt) · [Конфигурация тестов](Tests/CMakeLists.txt) · [Документация CMake](https://cmake.org/cmake/help/latest/module/ExternalProject.html#download-step-options)
-
-```sh
-cmake -S . -B build/core -DBUILD_UI=OFF -DBUILD_TESTS=ON
-cmake --build build/core
-ctest --test-dir build/core --output-on-failure
-
-cmake -S . -B build/ui -DBUILD_UI=ON -DBUILD_TESTS=ON
-cmake --build build/ui
-ctest --test-dir build/ui --output-on-failure
-```
-
-Если Qt установлен вне стандартного пути, передай `-DCMAKE_PREFIX_PATH=<путь-к-Qt>`. Для офлайн-сборки с подготовленными исходниками используй `FETCHCONTENT_SOURCE_DIR_GOOGLETEST` и, для UI, `FETCHCONTENT_SOURCE_DIR_QCUSTOMPLOT`.
+Ниже сохранены исходные данные для регрессионных тестов. Команды для проверки PR находятся в [разделе установки и запуска](#setup).
 
 ### Исходные сценарии
 

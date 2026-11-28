@@ -1,5 +1,5 @@
 # На macOS Homebrew ставит Qt6 в /opt/homebrew (Apple Silicon) или /usr/local (Intel)
-if (APPLE)
+if (APPLE AND NOT VCPKG_MANIFEST_MODE)
     list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew" "/usr/local")
 endif ()
 

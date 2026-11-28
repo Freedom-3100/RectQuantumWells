@@ -1,0 +1,33 @@
+{
+  "name": "rect-quantum-wells",
+  "version": "1.0.0",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "features": {
+    "ui": {
+      "description": "Qt dependencies for the desktop interface",
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": ["widgets"]
+        },
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": ["xcb"],
+          "platform": "linux"
+        }
+      ]
+    },
+    "tests": {
+      "description": "GoogleTest for CoreLib tests",
+      "dependencies": ["gtest"]
+    }
+  },
+  "overrides": [
+    {
+      "name": "gtest",
+      "version": "1.14.0#1"
+    }
+  ]
+}

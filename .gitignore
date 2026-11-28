@@ -1,0 +1,63 @@
+# CMake build directories and generated metadata
+/build/
+/build-*/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+CTestCostData.txt
+Testing/
+compile_commands.json
+CMakeUserPresets.json
+_deps/
+*_autogen/
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+/*.sln
+/*.slnx
+/*.vcxproj
+/*.vcxproj.filters
+/Makefile
+
+# vcpkg installs and optional local checkout
+/vcpkg/
+vcpkg_installed/
+/.vcpkg/
+
+# Local IDE workspaces and caches
+/.idea/
+/.vs/
+/.vscode/
+.cache/
+.qtc_clangd/
+*.iml
+*.vcxproj.user
+*.suo
+CMakeLists.txt.user*
+
+# Compiled and debug artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.dSYM/
+*.app/
+
+# OS metadata and editor temporary files
+.DS_Store
+._*
+[Tt]humbs.db
+[Dd]esktop.ini
+*.swp
+*.swo
+*~
