@@ -10,7 +10,11 @@ add_library(CoreLib STATIC
         include/RootBracketFinder.hpp
         include/SingleWellSolver.hpp
         include/SingleWellSystem.hpp
-        include/Tools.hpp)
+        include/Tools.hpp
+        src/Entity/Segment.cpp
+        include/Entity/Segment.hpp
+        src/Entity/PotentialProfile.cpp
+        include/Entity/PotentialProfile.hpp)
 
 add_library(CoreLib::CoreLib ALIAS CoreLib)
 
