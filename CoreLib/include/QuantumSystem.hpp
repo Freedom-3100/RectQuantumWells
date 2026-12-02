@@ -13,7 +13,7 @@
 /// Связанное состояние: уровень энергии и его нормированная волновая функция psi(x)
 struct BoundState {
     EnergyLevel level;
-    std::function<double(double)> psi;
+    std::function<double(double)> psi; // Пустая, если функция для уровня недоступна.
 };
 
 /// Отрезок координат [left, right]

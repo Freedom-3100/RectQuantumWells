@@ -12,6 +12,7 @@ add_library(CoreLib STATIC
         include/QuantumSystem.hpp
         include/RootBracketFinder.hpp
         include/SingleWellParameters.hpp
+        include/SingleWellSolveOptions.hpp
         include/SingleWellSolver.hpp
         include/SingleWellSystem.hpp
         include/SpectrumResult.hpp

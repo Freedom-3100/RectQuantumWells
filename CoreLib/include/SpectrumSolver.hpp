@@ -1,16 +1,14 @@
 #ifndef RECTQUANTUMWELLS_SPECTRUMSOLVER_HPP
 #define RECTQUANTUMWELLS_SPECTRUMSOLVER_HPP
 
-#include <cstddef>
+#include <optional>
 
 #include "QuantumProblem.hpp"
+#include "SingleWellSolveOptions.hpp"
 #include "SpectrumResult.hpp"
 
 struct SolveOptions {
-    double scanStep{}; // Step in the dimensionless variable u.
-    double rootTolerance{}; // The tolerance used by the current dichotomy method.
-    std::size_t maxRootIterations{}; // Per candidate interval.
-    std::size_t maxScanIntervals{}; // Maximum number of grid intervals per parity.
+    std::optional<SingleWellSolveOptions> singleWell;
 };
 
 /// Energies and the coordinate passed to psi use the units of problem.

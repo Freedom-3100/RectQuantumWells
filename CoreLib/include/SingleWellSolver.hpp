@@ -12,10 +12,12 @@
 #include "EnergyLevel.hpp"
 #include "EqSolver.hpp"
 #include "IntegralCalculator.hpp"
-#include "SpectrumSolver.hpp"
+#include "SingleWellParameters.hpp"
+#include "SingleWellSolveOptions.hpp"
+#include "SpectrumResult.hpp"
 
 class SingleWellSolver {
-    static constexpr SolveOptions legacyOptions{
+    static constexpr SingleWellSolveOptions legacyOptions{
         .scanStep = 0.05,
         .rootTolerance = 1e-7,
         .maxRootIterations = 100,
@@ -29,6 +31,10 @@ public:
         std::shared_ptr<EqSolver<double> > rootSolver = std::make_shared<DichotomySolver<double> >(),
         std::shared_ptr<IntegralCalculator<double> > integrator = std::make_shared<Simpson<double> >()
     );
+
+    /// Uses this solver's unit system and effective mass. Invalid geometry throws std::invalid_argument.
+    [[nodiscard]] SpectrumResult calculateSpectrum(const SingleWellParameters &parameters,
+                                                   const SingleWellSolveOptions &options) const;
 
     /**
      * @brief Ищет связанные состояния в яме (E < 0) сканированием.
@@ -63,25 +69,21 @@ public:
 
 private:
     friend class SingleWellSystem;
-    friend SpectrumResult solve(const QuantumProblem &problem, const SolveOptions &options);
 
     struct RootState {
         double energy;
-        bool isEven;
+        Parity parity;
     };
 
     struct LevelSearchResult {
         std::vector<RootState> roots;
-        std::size_t failedIntervals = 0;
+        std::vector<RootSearchFailure> rootFailures;
         const char *limitDiagnostic = nullptr;
     };
 
     [[nodiscard]] LevelSearchResult findRoots(double depth, double halfWidth,
-                                              const SolveOptions &options) const;
-    [[nodiscard]] SpectrumResult calculateSpectrum(double depth, double halfWidth,
-                                                    const SolveOptions &options) const;
-    [[nodiscard]] std::function<double(double)> buildWaveFunction(double energy, bool isEven,
-                                                                  double depth, double halfWidth) const;
+                                              const SingleWellSolveOptions &options) const;
+    [[nodiscard]] SpectrumState buildState(double energy, Parity parity, double depth, double halfWidth) const;
 
     Constants::UnitSystem m_unitSystem;
     double m_effectiveMassRatio;

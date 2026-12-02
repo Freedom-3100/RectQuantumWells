@@ -227,9 +227,9 @@ QuantumProblem + SolveOptions -> solve()
 #### Контракт CoreLib для А3
 
 1. `QuantumProblem` владеет профилем и хранит систему единиц и отношение эффективной массы к массе электрона. `makeSingleWellProblem()` строит профиль по глубине и полуширине. При нарушении инвариантов входа конструктор или фабрика бросает `std::invalid_argument`. [QuantumProblem.hpp](CoreLib/include/QuantumProblem.hpp) · [SingleWellParameters.hpp](CoreLib/include/SingleWellParameters.hpp)
-2. `solve(problem, options)` принимает настройки явно. `maxScanIntervals` ограничивает сетку отдельно для чётной и нечётной ветвей, `maxRootIterations` ограничивает уточнение каждого интервала. `scanStep` задан по безразмерной переменной `u`, `rootTolerance` сохраняет смысл текущего допуска дихотомии до [М3](#architecture-options) и [М4](#numeric-roots). Каждый вызов использует собственный экземпляр решателя. [SpectrumSolver.hpp](CoreLib/include/SpectrumSolver.hpp) · [SpectrumSolver.cpp](CoreLib/src/SpectrumSolver.cpp)
-3. `SpectrumResult` хранит состояния в порядке энергии. `state.parity` содержит `Parity::Even`, `Parity::Odd` или `std::nullopt`. Позиция в векторе задаёт порядок отображения. Энергия и аргумент `state.psi(x)` выражены в единицах задачи. Сохраняй в приложении задачу и результат вместе, чтобы график и таблица использовали одну геометрию и одни единицы. [SpectrumResult.hpp](CoreLib/include/SpectrumResult.hpp)
-4. Переходный `SingleWellSystem::boundStates()` использует тот же расчёт и переводит состояния в старый формат Qt. После [А3](#architecture-ui) удалить переходный вход и закрыть публичную реконструкцию по произвольной энергии. [SingleWellSystem.cpp](CoreLib/src/SingleWellSystem.cpp) · [SingleWellSolver.hpp](CoreLib/include/SingleWellSolver.hpp)
+2. `solve(problem, options)` выбирает метод по профилю. Для одиночной ямы заполни `options.singleWell`. Решатель одиночной ямы сам проверяет свои настройки. `maxScanIntervals` ограничивает сетку каждой ветви чётности, а `maxRootIterations` ограничивает уточнение каждого кандидатного интервала. `scanStep` измеряется по безразмерной переменной `u`. `rootTolerance` сохраняет смысл текущего допуска дихотомии до [М3](#architecture-options) и [М4](#numeric-roots). [SpectrumSolver.hpp](CoreLib/include/SpectrumSolver.hpp) · [SingleWellSolveOptions.hpp](CoreLib/include/SingleWellSolveOptions.hpp)
+3. `SpectrumResult` хранит состояния в порядке энергии. `state.parity` содержит `Parity::Even`, `Parity::Odd` или `std::nullopt`. Позиция в векторе задаёт порядок отображения. Энергия и аргумент `state.psi(x)` выражены в единицах задачи. Проверяй `if (state.psi)` перед вызовом. При недоступной кривой используй энергию для таблицы и горизонтальной линии, а причину бери из `state.waveFunctionFailure`. Храни задачу и результат вместе, чтобы график и таблица использовали одну геометрию и одни единицы. [SpectrumResult.hpp](CoreLib/include/SpectrumResult.hpp)
+4. Переходный `SingleWellSystem::boundStates()` переводит состояния в старый формат Qt. Текущий график показывает энергии и добавляет кривые при наличии `psi`. После [А3](#architecture-ui) удалить переходный вход и закрыть публичную реконструкцию по произвольной энергии. [SingleWellSystem.cpp](CoreLib/src/SingleWellSystem.cpp) · [WellPlot.cpp](UI/src/WellPlot.cpp)
 
 Контрольная яма глубиной 10 эВ, полушириной 1 нм и с массой электрона даёт 11 состояний.
 
@@ -240,15 +240,49 @@ QuantumProblem + SolveOptions -> solve()
 const auto problem = makeSingleWellProblem(
     {.depth = 10.0, .halfWidth = 1.0}, Constants::UnitSystem::Nano, 1.0);
 constexpr SolveOptions options{
-    .scanStep = 0.05,
-    .rootTolerance = 1e-7,
-    .maxRootIterations = 100,
-    .maxScanIntervals = 1000
+    .singleWell = SingleWellSolveOptions{
+        .scanStep = 0.05,
+        .rootTolerance = 1e-7,
+        .maxRootIterations = 100,
+        .maxScanIntervals = 1000
+    }
 };
 const auto result = solve(problem, options);
 ```
 
-Для проверки А3 используй этот результат для обычного отображения. Для сценария без чётности скопируй его и вызови `states.front().parity.reset()` у копии. Для частичного спектра посчитай ту же яму с `rootTolerance = 1e-4` и `maxRootIterations = 8`. Этот пример сохраняет часть состояний при текущей дихотомии. [Проверки контракта](Tests/src/testSpectrumSolver.cpp)
+Для проверки А3 используй готовые данные для профиля с четырьмя стенками. Функция и энергии условные, поэтому эти сценарии воспроизводятся при любом алгоритме поиска.
+
+```cpp
+#include <SpectrumSolver.hpp>
+#include <cmath>
+
+const QuantumProblem fixtureProblem(
+    PotentialProfile({Segment(-2.0, -1.0, -10.0), Segment(1.0, 2.0, -10.0)}),
+    Constants::UnitSystem::Nano, 1.0);
+constexpr double lengthNM = 1.0;
+const auto fixturePsi = [](double x) { return std::exp(-std::abs(x) / lengthNM) / std::sqrt(lengthNM); };
+const SpectrumResult regular{
+    .status = SpectrumStatus::CompletenessUnverified,
+    .states = {{.energy = -4.0, .parity = Parity::Even, .psi = fixturePsi}},
+    .diagnostic = {}
+};
+const SpectrumResult withoutParity{
+    .status = SpectrumStatus::CompletenessUnverified,
+    .states = {{.energy = -4.0, .parity = std::nullopt, .psi = fixturePsi}},
+    .diagnostic = {}
+};
+const SpectrumResult partial{
+    .status = SpectrumStatus::Partial,
+    .states = {
+        regular.states.front(),
+        {.energy = -2.0, .parity = Parity::Odd, .psi = {},
+         .waveFunctionFailure = WaveFunctionFailure::InvalidNormalization}
+    },
+    .diagnostic = "One wave function is unavailable"
+};
+```
+
+У `withoutParity` кривая получает нейтральное оформление. У `partial` таблица показывает обе энергии, а график содержит две горизонтальные линии и одну кривую. Численные отказы проверяются отдельно в тестах ядра. [Проверки контракта](Tests/src/testSpectrumSolver.cpp)
 
 #### Семантика результата
 
@@ -256,7 +290,8 @@ const auto result = solve(problem, options);
 | --- | --- |
 | Полный спектр | `Complete` зарезервирован для метода, который умеет подтверждать полноту. |
 | Сканирование завершилось, полнота неизвестна | `CompletenessUnverified` и найденные состояния. |
-| Не удалось уточнить кандидатный интервал или нормировать функцию | `Partial`, полученные состояния и число неудач в `diagnostic`. |
+| Не удалось получить энергию в кандидатном интервале | `Partial`, полученные состояния и записи в `rootFailures`. В записи есть причина, границы, переменная интервала и чётность, если она известна. Сейчас границы заданы по безразмерной `u`. |
+| Кривую для найденной энергии построить не удалось | `Partial`. Энергия и чётность остаются в `states`, а `waveFunctionFailure` сообщает причину пустой `psi`. |
 | Некорректная настройка | `InvalidOptions` и имя параметра в `diagnostic`. |
 | Профиль вне возможностей метода | `UnsupportedProfile`. До [М6](#numeric-double) поддерживается одна прямоугольная яма с центром в нуле. |
 | Сетка превышает бюджет или расчёт выходит за пределы представления | `NumericalLimit` с причиной. |

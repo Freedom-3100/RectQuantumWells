@@ -37,7 +37,7 @@ double SingleWellSystem::potentialMinimum() const {
 }
 
 std::vector<BoundState> SingleWellSystem::boundStates() const {
-    auto result = m_solver->calculateSpectrum(-potentialMinimum(), potentialSupport().right,
+    auto result = m_solver->calculateSpectrum({.depth = -potentialMinimum(), .halfWidth = potentialSupport().right},
                                                SingleWellSolver::legacyOptions);
 
     std::vector<BoundState> states;

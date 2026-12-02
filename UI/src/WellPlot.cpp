@@ -30,6 +30,9 @@ namespace {
     double maxAbsPsi(const std::vector<BoundState> &states, const std::vector<double> &grid) {
         double result = 0.0;
         for (const auto &state: states) {
+            if (!state.psi) {
+                continue;
+            }
             for (const double x: grid) {
                 result = std::max(result, std::abs(state.psi(x)));
             }
@@ -105,10 +108,8 @@ void WellPlot::addStates(const std::vector<BoundState> &states, const std::vecto
 
     // Общий масштаб для всех psi: сохраняет их относительные амплитуды
     const double maxPsi = maxAbsPsi(states, grid);
-    if (!(maxPsi > 0.0)) {
-        return;
-    }
-    const double psiScale = UiConfig::PSI_AMPLITUDE_FRACTION * meanLevelSpacing(states) / maxPsi;
+    const bool canScalePsi = maxPsi > 0.0;
+    const double psiScale = canScalePsi ? UiConfig::PSI_AMPLITUDE_FRACTION * meanLevelSpacing(states) / maxPsi : 0.0;
 
     QVector<double> xs;
     xs.reserve(static_cast<qsizetype>(grid.size()));
@@ -123,6 +124,10 @@ void WellPlot::addStates(const std::vector<BoundState> &states, const std::vecto
         QCPGraph *levelLine = m_plot->addGraph();
         levelLine->setData({view.left, view.right}, {energy, energy}, true);
         levelLine->setPen(QPen(UiConfig::LEVEL_LINE_COLOR, UiConfig::LEVEL_LINE_WIDTH, Qt::DashLine));
+
+        if (!canScalePsi || !state.psi) {
+            continue;
+        }
 
         // psi_n(x), смещённая на E_n
         QVector<double> ys;
