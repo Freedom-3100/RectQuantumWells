@@ -7,58 +7,44 @@
 #include <stdexcept>
 #include <utility>
 
-namespace {
-    PotentialProfile makeSingleWellProfile(const SingleWellParameters &parameters) {
-        if (!(parameters.depth > 0.0)) {
-            throw std::invalid_argument("Well depth V0 must be positive");
-        }
-        if (!(parameters.halfWidth > 0.0)) {
-            throw std::invalid_argument("Well half-width a must be positive");
-        }
-        return PotentialProfile({Segment(-parameters.halfWidth, parameters.halfWidth, -parameters.depth)});
-    }
-}
-
 SingleWellSystem::SingleWellSystem(SingleWellParameters parameters,
                                    std::shared_ptr<const SingleWellSolver> solver)
     : m_parameters(parameters),
       m_solver(std::move(solver)),
-      m_profile(makeSingleWellProfile(parameters)) {
-    if (!m_solver) {
-        throw std::invalid_argument("Solver cannot be null");
-    }
-}
+      m_problem(m_solver ? makeSingleWellProblem(parameters, m_solver->getUnitSystem(),
+                                                 m_solver->getEffectiveMassRatio())
+                         : throw std::invalid_argument("Solver cannot be null")) {}
 
 double SingleWellSystem::potential(const double x) const {
     // По контракту одиночной ямы правая стенка включена.
     if (x == potentialSupport().right) {
-        return m_profile.GetMinPotential();
+        return potentialMinimum();
     }
-    return m_profile.GetPotentialValue(x);
+    return m_problem.profile().GetPotentialValue(x);
 }
 
 std::vector<double> SingleWellSystem::potentialDiscontinuities() const {
-    return m_profile.GetJumpBoards();
+    return m_problem.profile().GetJumpBoards();
 }
 
 SpatialRange SingleWellSystem::potentialSupport() const {
-    const auto [left, right] = m_profile.GetMPotentialBoards().value();
+    const auto [left, right] = m_problem.profile().GetMPotentialBoards().value();
     return {left, right};
 }
 
 double SingleWellSystem::potentialMinimum() const {
-    return m_profile.GetMinPotential();
+    return m_problem.profile().GetMinPotential();
 }
 
 std::vector<BoundState> SingleWellSystem::boundStates() const {
-    const double depth = -potentialMinimum();
-    const double halfWidth = potentialSupport().right;
-    const auto levels = m_solver->findLevels(depth, halfWidth);
+    auto result = m_solver->calculateSpectrum(-potentialMinimum(), potentialSupport().right,
+                                               SingleWellSolver::legacyOptions);
 
     std::vector<BoundState> states;
-    states.reserve(levels.size());
-    for (const auto &level: levels) {
-        states.push_back({level, m_solver->getWaveFunction(level, depth, halfWidth)});
+    states.reserve(result.states.size());
+    for (auto &state: result.states) {
+        const EnergyLevel level{static_cast<int>(states.size()), state.energy, state.parity == Parity::Even};
+        states.push_back({level, std::move(state.psi)});
     }
     return states;
 }

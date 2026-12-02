@@ -1,15 +1,21 @@
 
 add_library(CoreLib STATIC
         src/EqSolver.cpp
+        src/QuantumProblem.cpp
         src/SingleWellSolver.cpp
         src/SingleWellSystem.cpp
+        src/SpectrumSolver.cpp
         include/EnergyLevel.hpp
         include/EqSolver.hpp
         include/IntegralCalculator.hpp
+        include/QuantumProblem.hpp
         include/QuantumSystem.hpp
         include/RootBracketFinder.hpp
+        include/SingleWellParameters.hpp
         include/SingleWellSolver.hpp
         include/SingleWellSystem.hpp
+        include/SpectrumResult.hpp
+        include/SpectrumSolver.hpp
         include/Tools.hpp
         src/Entity/Segment.cpp
         include/Entity/Segment.hpp

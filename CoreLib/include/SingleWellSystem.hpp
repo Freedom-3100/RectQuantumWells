@@ -7,15 +7,9 @@
 
 #include <memory>
 
-#include "Entity/PotentialProfile.hpp"
 #include "QuantumSystem.hpp"
+#include "SingleWellParameters.hpp"
 #include "SingleWellSolver.hpp"
-
-/// Параметры одиночной прямоугольной ямы: V(x) = -depth при |x| <= halfWidth, иначе 0
-struct SingleWellParameters {
-    double depth; // V0 > 0
-    double halfWidth; // a > 0, полная ширина ямы 2a
-};
 
 /**
  * @brief Одиночная прямоугольная квантовая яма.
@@ -45,7 +39,7 @@ public:
 private:
     SingleWellParameters m_parameters;
     std::shared_ptr<const SingleWellSolver> m_solver;
-    PotentialProfile m_profile;
+    QuantumProblem m_problem;
 };
 
 #endif //RECTQUANTUMWELLS_SINGLEWELLSYSTEM_HPP

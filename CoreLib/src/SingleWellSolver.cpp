@@ -8,11 +8,15 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace {
+    constexpr std::size_t normalizationPartitions = 400;
+
     double validatedMassRatio(const double effectiveMassRatio) {
-        if (effectiveMassRatio <= 0.0) {
-            throw std::invalid_argument("Effective mass ratio must be positive");
+        if (!std::isfinite(effectiveMassRatio) || effectiveMassRatio <= 0.0) {
+            throw std::invalid_argument("Effective mass ratio must be finite and positive");
         }
         return effectiveMassRatio;
     }
@@ -32,21 +36,41 @@ SingleWellSolver::SingleWellSolver(Constants::UnitSystem unitSystem,
     }
 }
 
-std::vector<EnergyLevel> SingleWellSolver::findLevels(double V0,
-                                                      double a,
-                                                      double scanStep,
-                                                      double iTolerance,
+std::vector<EnergyLevel> SingleWellSolver::findLevels(double V0, double a, double scanStep, double iTolerance,
                                                       size_t maxStepsCount) const {
-    if (V0 <= 0.0 || a <= 0.0 || iTolerance <= 0.0) {
+    if (!std::isfinite(V0) || V0 <= 0.0 || !std::isfinite(a) || a <= 0.0 ||
+        !std::isfinite(scanStep) || scanStep <= 0.0 || !std::isfinite(iTolerance) || iTolerance <= 0.0) {
         return {};
     }
 
-    const double gamma = m_gamma;
-    const double R = std::sqrt(V0 * a * a / gamma);
+    const auto search = findRoots(V0, a, {scanStep, iTolerance, maxStepsCount, legacyOptions.maxScanIntervals});
+    std::vector<EnergyLevel> levels;
+    levels.reserve(search.roots.size());
+    for (const auto &root: search.roots) {
+        levels.push_back({static_cast<int>(levels.size()), root.energy, root.isEven});
+    }
+    return levels;
+}
 
-    // Если яма настолько мелкая/узкая, что R меньше толеранса
-    if (R <= 2.0 * iTolerance) {
-        return {};
+SingleWellSolver::LevelSearchResult SingleWellSolver::findRoots(double depth, double halfWidth,
+                                                                const SolveOptions &options) const {
+    const double squaredR = depth * halfWidth * halfWidth / m_gamma;
+    if (!std::isfinite(squaredR) || squaredR <= 0.0) {
+        return {{}, 0, "The dimensionless well parameter R is outside the representable range"};
+    }
+
+    const double R = std::sqrt(squaredR);
+    const double leftBound = options.rootTolerance;
+    const double rightBound = R - options.rootTolerance;
+    if (!(leftBound < rightBound)) {
+        return {{}, 0, "The current root tolerance leaves no interval to scan"};
+    }
+
+    const double intervalCount = std::ceil((rightBound - leftBound) / options.scanStep);
+    // The scanner converts this count to size_t and increments past its last interval.
+    if (intervalCount >= static_cast<double>(std::numeric_limits<std::size_t>::max()) ||
+        static_cast<std::size_t>(intervalCount) > options.maxScanIntervals) {
+        return {{}, 0, "The scan exceeds maxScanIntervals or the representable interval count"};
     }
 
     auto fEven = [R](const double u) {
@@ -57,56 +81,74 @@ std::vector<EnergyLevel> SingleWellSolver::findLevels(double V0,
         return u * std::cos(u) + std::sqrt(R * R - u * u) * std::sin(u);
     };
 
-    std::vector<EnergyLevel> levels;
-
-    const double leftBound = iTolerance;
-    const double rightBound = R - iTolerance;
-
-    // Чётные состояния
-    for (auto intervalsEven = RootBracketFinder<double>::findIntervals(fEven, leftBound, rightBound, scanStep); const
-         auto &[left, right]: intervalsEven) {
-        if (auto root = m_rootSolver->solve(fEven, left, right, iTolerance, maxStepsCount)) {
-            const double u = *root;
-            const double E = -V0 + gamma * (u * u) / (a * a);
-            levels.push_back({0, E, true});
+    LevelSearchResult result;
+    const auto collectRoots = [&](const std::function<double(double)> &equation, bool isEven) {
+        const auto intervals = RootBracketFinder<double>::findIntervals(equation, leftBound, rightBound,
+                                                                        options.scanStep);
+        for (const auto &[left, right]: intervals) {
+            const auto root = m_rootSolver->solve(equation, left, right, options.rootTolerance,
+                                                  options.maxRootIterations);
+            if (root) {
+                const double u = *root;
+                const double energy = -depth + m_gamma * (u * u) / (halfWidth * halfWidth);
+                if (energy > -depth && energy < 0.0) {
+                    result.roots.push_back({energy, isEven});
+                    continue;
+                }
+            }
+            ++result.failedIntervals;
         }
-    }
+    };
+    collectRoots(fEven, true);
+    collectRoots(fOdd, false);
 
-    // Нечётные состояния
-    for (auto intervalsOdd = RootBracketFinder<double>::findIntervals(fOdd, leftBound, rightBound, scanStep); const auto
-         &[left, right]: intervalsOdd) {
-        if (auto root = m_rootSolver->solve(fOdd, left, right, iTolerance, maxStepsCount)) {
-            const double u = *root;
-            const double E = -V0 + gamma * (u * u) / (a * a);
-            levels.push_back({0, E, false});
-        }
-    }
-
-    // Сортировка по энергии
-    std::ranges::sort(levels, [](const EnergyLevel &lhs, const EnergyLevel &rhs) {
-        return lhs.energy < rhs.energy;
-    });
-
-    for (size_t i = 0; i < levels.size(); ++i) {
-        levels[i].index = static_cast<int>(i);
-    }
-
-    return levels;
+    std::ranges::sort(result.roots, {}, &RootState::energy);
+    return result;
 }
 
-std::function<double(double)> SingleWellSolver::getWaveFunction(const EnergyLevel &level,
-                                                                double V0,
-                                                                double a) const {
+SpectrumResult SingleWellSolver::calculateSpectrum(double depth, double halfWidth, const SolveOptions &options) const {
+    const auto search = findRoots(depth, halfWidth, options);
+    if (search.limitDiagnostic) {
+        return {SpectrumStatus::NumericalLimit, {}, search.limitDiagnostic};
+    }
+
+    SpectrumResult result{SpectrumStatus::CompletenessUnverified, {}, "The scan does not establish completeness"};
+    result.states.reserve(search.roots.size());
+    std::size_t failedWaveFunctions = 0;
+    for (const auto &root: search.roots) {
+        auto psi = buildWaveFunction(root.energy, root.isEven, depth, halfWidth);
+        if (psi) {
+            result.states.push_back({root.energy, root.isEven ? Parity::Even : Parity::Odd, std::move(psi)});
+        } else {
+            ++failedWaveFunctions;
+        }
+    }
+
+    if (search.failedIntervals != 0 || failedWaveFunctions != 0) {
+        result.status = SpectrumStatus::Partial;
+        result.diagnostic = "Candidate intervals without a usable root: " + std::to_string(search.failedIntervals) +
+                            ". Wave functions that could not be normalized: " + std::to_string(failedWaveFunctions);
+    }
+    return result;
+}
+
+std::function<double(double)> SingleWellSolver::getWaveFunction(const EnergyLevel &level, double V0, double a) const {
+    return buildWaveFunction(level.energy, level.isEven, V0, a);
+}
+
+std::function<double(double)> SingleWellSolver::buildWaveFunction(double energy, bool isEven, double V0, double a) const {
     const double gamma = m_gamma;
-    const double E = level.energy;
 
     // Волновые числа: k внутри ямы, kappa снаружи
-    const double k = std::sqrt((E + V0) / gamma);
-    const double kappa = std::sqrt(-E / gamma);
+    const double k = std::sqrt((energy + V0) / gamma);
+    const double kappa = std::sqrt(-energy / gamma);
+    if (!std::isfinite(k * a) || !std::isfinite(kappa) || kappa <= 0.0) {
+        return {};
+    }
 
     // Задаем ненормированную кусочную функцию psi_raw(x)
     std::function<double(double)> rawPsi;
-    if (level.isEven) {
+    if (isEven) {
         // Чётная: cos(kx) внутри, cos(ka) * exp(-kappa * (|x| - a)) снаружи
         rawPsi = [=](const double x) {
             const double absX = std::abs(x);
@@ -128,14 +170,12 @@ std::function<double(double)> SingleWellSolver::getWaveFunction(const EnergyLeve
     }
 
     // Нормировка: int_{-inf}^{+inf} |psi_raw(x)|^2 dx = inner + tails.
-    //
-    // 1) Внутри ямы [-a, a] функция гладкая — интегрируем численно.
-    //    (Границы ±a не захватываем: там у psi излом, и Симпсон теряет порядок точности.)
+    // 1) Внутри ямы [-a, a] используем формулу Симпсона.
     auto psiSquared = [=](const double x) {
         const double p = rawPsi(x);
         return p * p;
     };
-    const double inner = m_integrator->calc(-a, a, 400, psiSquared);
+    const double inner = m_integrator->calc(-a, a, normalizationPartitions, psiSquared);
 
     // 2) Хвосты |x| > a — точно и аналитически, без обрезки бесконечного интервала:
     //    |psi|^2 = C^2 * e^{-2*kappa*(|x| - a)},  C = psi_raw(a)
@@ -145,10 +185,13 @@ std::function<double(double)> SingleWellSolver::getWaveFunction(const EnergyLeve
     const double tails = C * C / kappa;
 
     const double normSquare = inner + tails;
+    if (!std::isfinite(normSquare) || normSquare <= 0.0) {
+        return {};
+    }
 
-    const double normFactor = (normSquare > 0.0) ? (1.0 / std::sqrt(normSquare)) : 1.0;
+    const double normFactor = 1.0 / std::sqrt(normSquare);
 
-    // Возвращаем строго отнормированную функцию psi(x)
+    // Коэффициенты хранятся по значению и переживают решатель.
     return [=](const double x) {
         return normFactor * rawPsi(x);
     };
