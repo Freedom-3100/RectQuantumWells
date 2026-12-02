@@ -8,8 +8,7 @@
 #include <functional>
 #include <vector>
 
-template<typename T>
-    requires std::floating_point<T>
+template<typename T> requires std::floating_point<T>
 class RootBracketFinder {
 public:
     struct Interval {
