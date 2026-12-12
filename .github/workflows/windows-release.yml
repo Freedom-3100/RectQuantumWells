@@ -9,6 +9,9 @@ name: Windows Release
 permissions:
   contents: read
 
+env:
+  QT_VERSION: '6.11.2'
+
 jobs:
   package:
     runs-on: windows-2022
@@ -22,7 +25,7 @@ jobs:
       - name: Install Qt for MSVC x64
         uses: jurplel/install-qt-action@v4
         with:
-          version: "6.11.2"
+          version: ${{ env.QT_VERSION }}
           host: windows
           target: desktop
           arch: win64_msvc2022_64
@@ -45,7 +48,7 @@ jobs:
 
           $executable = Join-Path $package 'QuantumWellsUI.exe'
           $deployQt = Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe'
-          & $deployQt --release --no-compiler-runtime $executable
+          & $deployQt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler $executable
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
@@ -58,13 +61,96 @@ jobs:
           }
 
           Copy-Item -LiteralPath 'README.md' -Destination $package
+          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $package 'LICENSE.txt')
+          Copy-Item -LiteralPath 'NOTICE.md' -Destination $package
           $docs = Join-Path $package 'docs'
           New-Item -ItemType Directory -Path $docs | Out-Null
           Copy-Item -LiteralPath 'docs/rect-quantum-wells.png' -Destination $docs
 
-      - name: Upload Windows package
+      - name: Prepare corresponding source and license files
+        run: >-
+          ./packaging/windows/Prepare-SourcePackage.ps1
+          -SourceDirectory "$env:RUNNER_TEMP/RectQuantumWells-source"
+          -LicenseDirectory "$env:RUNNER_TEMP/RectQuantumWells-win64/licenses"
+          -QtVersion $env:QT_VERSION
+          -QCustomPlotDirectory 'build/windows-actions/_deps/qcustomplot-src'
+
+      - name: Build Windows installer
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'RectQuantumWells-win64'
+          $runtime = Join-Path $env:RUNNER_TEMP 'vc_redist.x64.exe'
+          curl.exe --fail --location --retry 3 'https://aka.ms/vc14/vc_redist.x64.exe' --output $runtime
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download Microsoft Visual C++ Redistributable' }
+          $signature = Get-AuthenticodeSignature -FilePath $runtime
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw 'Microsoft Visual C++ Redistributable signature verification failed'
+          }
+
+          if ($env:GITHUB_REF_NAME -match '^windows-v(\d+\.\d+\.\d+)$') {
+            $version = $Matches[1]
+          } else {
+            $versionEntry = Get-Content 'build/windows-actions/CMakeCache.txt' |
+              Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$'
+            $version = $versionEntry.Matches[0].Groups[1].Value
+          }
+
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $iscc "/DAppVersion=$version" "/DPackageDir=$package" "/DRuntimeInstaller=$runtime" `
+            "/O$env:RUNNER_TEMP" 'packaging/windows/RectQuantumWells.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
+
+      - name: Check installer and uninstaller
+        timeout-minutes: 5
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'RectQuantumWells-Setup-x64.exe'
+          $installDir = Join-Path $env:RUNNER_TEMP 'RectQuantumWells-install-check'
+          $setupLog = Join-Path $env:RUNNER_TEMP 'RectQuantumWells-install.log'
+          $setupResult = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$setupLog`""
+          if ($setupResult.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Tail 60 }
+            throw "Installer returned $($setupResult.ExitCode)"
+          }
+
+          $requiredFiles = @('QuantumWellsUI.exe', 'platforms/qwindows.dll', 'LICENSE.txt', 'NOTICE.md')
+          foreach ($file in $requiredFiles) {
+            if (-not (Test-Path -LiteralPath (Join-Path $installDir $file) -PathType Leaf)) {
+              throw "Missing installed file $file"
+            }
+          }
+
+          $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'RectQuantumWells.lnk'
+          if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Missing Start menu shortcut' }
+
+          $qtBin = Join-Path $env:QT_ROOT_DIR 'bin'
+          $env:Path = ($env:Path -split ';' | Where-Object { $_.TrimEnd('\') -ine $qtBin }) -join ';'
+          Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $installedExe = Join-Path $installDir 'QuantumWellsUI.exe'
+          $app = Start-Process -FilePath $installedExe -WorkingDirectory $installDir -PassThru
+          try {
+            if (-not $app.WaitForInputIdle(15000) -or $app.HasExited) { throw 'Installed application did not start' }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+            $app.WaitForExit()
+          }
+
+          $uninstaller = Get-ChildItem -LiteralPath $installDir -Filter 'unins*.exe' -File | Select-Object -First 1
+          $uninstallResult = Start-Process -FilePath $uninstaller.FullName -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($uninstallResult.ExitCode -ne 0 -or (Test-Path -LiteralPath $installedExe) -or (Test-Path -LiteralPath $shortcut)) {
+            throw 'Uninstall check failed'
+          }
+
+      - name: Upload corresponding source
         uses: actions/upload-artifact@v7
         with:
-          name: RectQuantumWells-win64
-          path: ${{ runner.temp }}/RectQuantumWells-win64/
+          name: RectQuantumWells-source
+          path: ${{ runner.temp }}/RectQuantumWells-source/
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/RectQuantumWells-Setup-x64.exe
+          archive: false
           if-no-files-found: error

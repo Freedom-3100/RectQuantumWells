@@ -64,16 +64,20 @@ cmake --build build/windows --config Release --parallel
 
 ### Сборка на GitHub Actions
 
-[Windows Release](../.github/workflows/windows-release.yml) устанавливает Qt 6 для MSVC x64, собирает `QuantumWellsUI.exe`, добавляет DLL и плагины Qt и загружает пакет как артефакт. В пакет также входит руководство по интерфейсу.
+[Windows Release](../.github/workflows/windows-release.yml) собирает `QuantumWellsUI.exe` для Windows x64 и упаковывает его с Qt, средой выполнения Microsoft Visual C++ и руководством по интерфейсу в установщик Inno Setup. Сценарий проверяет установку и удаление на Windows-раннере.
 
 Чтобы собрать код из `feature`, зафиксируй текущие исходники, документацию и workflow. Затем выполни команды на Mac. Тег создаётся на текущем коммите.
 
 ```sh
-git tag windows-v1.0.0
-git push origin windows-v1.0.0
+git tag windows-v1.0.3
+git push origin windows-v1.0.3
 ```
 
-В GitHub открой **Actions → Windows Release**. После успешного запуска скачай **RectQuantumWells-win64** из блока **Artifacts** и отправь скачанный ZIP. Для ручного запуска кнопкой **Run workflow** файл workflow должен присутствовать в ветке по умолчанию. В меню кнопки можно выбрать ветку для сборки. [Ручной запуск](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Скачивание артефакта](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+В GitHub открой **Actions → Windows Release**. После успешной сборки скачай **RectQuantumWells-Setup-x64.exe** и **RectQuantumWells-source** из блока **Artifacts**. Передай получателю установщик вместе с архивом исходников или ссылкой, по которой он сможет скачать исходники. [Уведомления о лицензиях](../NOTICE.md) · [Скачивание артефактов](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+На Windows запусти установщик и подтверди запрос администратора. После установки приложение появляется в меню «Пуск». Для удаления открой **Параметры → Приложения → Установленные приложения** и выбери **RectQuantumWells**.
+
+Для ручного запуска кнопкой **Run workflow** файл workflow должен присутствовать в ветке по умолчанию. В меню кнопки можно выбрать ветку для сборки. [Ручной запуск](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
 ### Сборка в Windows вручную
 
