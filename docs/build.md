@@ -69,8 +69,8 @@ cmake --build build/windows --config Release --parallel
 Чтобы собрать код из `feature`, зафиксируй текущие исходники, документацию и workflow. Затем выполни команды на Mac. Тег создаётся на текущем коммите.
 
 ```sh
-git tag windows-v1.0.4
-git push origin windows-v1.0.4
+git tag windows-v1.0.5
+git push origin windows-v1.0.5
 ```
 
 В GitHub открой **Actions → Windows Release**. После успешной сборки скачай **RectQuantumWells-Setup-x64.exe** и **RectQuantumWells-source** из блока **Artifacts**. Передай получателю установщик вместе с архивом исходников или ссылкой, по которой он сможет скачать исходники. [Уведомления о лицензиях](../NOTICE.md) · [Скачивание артефактов](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)

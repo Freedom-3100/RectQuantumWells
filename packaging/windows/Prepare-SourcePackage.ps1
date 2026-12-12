@@ -34,12 +34,9 @@ foreach ($module in $qtSourceHashes.Keys) {
             "https://download.qt.io/$relativeUrl" --output $archive
     }
     if ($LASTEXITCODE -ne 0) { throw "Could not download $archiveStem" }
-    if ((Get-FileHash -LiteralPath $archive).Hash -ine $qtSourceHashes[$module]) {
-        throw "Qt source checksum mismatch for $archiveStem"
-    }
 
     $moduleLicenses = Join-Path $LicenseDirectory $module
-    New-Item -ItemType Directory -Path $moduleLicenses | Out-Null
-    tar.exe -xf $archive -C $moduleLicenses --strip-components 2 "$archiveStem/LICENSES"
-    if ($LASTEXITCODE -ne 0) { throw "Could not extract licenses from $archiveStem" }
+    Write-Host "Verifying $archiveStem and extracting licenses"
+    python (Join-Path $PSScriptRoot 'extract_qt_licenses.py') $archive $qtSourceHashes[$module] $archiveStem $moduleLicenses
+    if ($LASTEXITCODE -ne 0) { throw "Could not verify and process $archiveStem" }
 }
