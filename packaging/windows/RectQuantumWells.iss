@@ -41,7 +41,7 @@ const
 var
   RuntimeNeedsRestart: Boolean;
 
-function HasCompatibleRuntime(const RootKey: HKEY; const MinimumVersion: Int64): Boolean;
+function HasCompatibleRuntime(const RootKey: Integer; const MinimumVersion: Int64): Boolean;
 var
   Installed: Cardinal;
   VersionText: String;
