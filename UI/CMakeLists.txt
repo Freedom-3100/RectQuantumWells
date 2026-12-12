@@ -21,7 +21,11 @@ add_library(QCustomPlot STATIC
 )
 
 target_include_directories(QCustomPlot SYSTEM PUBLIC ${qcustomplot_SOURCE_DIR})
-target_compile_options(QCustomPlot PRIVATE -Wno-deprecated-declarations)
+if(MSVC)
+    target_compile_options(QCustomPlot PRIVATE /wd4996)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_options(QCustomPlot PRIVATE -Wno-deprecated-declarations)
+endif()
 target_link_libraries(QCustomPlot PUBLIC Qt6::Widgets Qt6::PrintSupport)
 set_target_properties(QCustomPlot PROPERTIES AUTOMOC ON)
 
