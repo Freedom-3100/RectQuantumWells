@@ -21,12 +21,18 @@ $qtSourceHashes = [ordered]@{
     qttranslations = '021684c1a7937a9fabc3b056a6698ad5978794caf9ac190fd6cc11399e67c014'
 }
 $qtSeries = ([version]$QtVersion).ToString(2)
-$qtUrl = "https://download.qt.io/archive/qt/$qtSeries/$QtVersion/submodules"
+$qtPath = "archive/qt/$qtSeries/$QtVersion/submodules"
 
 foreach ($module in $qtSourceHashes.Keys) {
     $archiveStem = "$module-everywhere-src-$QtVersion"
     $archive = Join-Path $SourceDirectory "$archiveStem.tar.xz"
-    curl.exe --fail --location --retry 3 --connect-timeout 15 "$qtUrl/$archiveStem.tar.xz" --output $archive
+    $relativeUrl = "$qtPath/$archiveStem.tar.xz"
+    curl.exe --fail --location --silent --show-error --connect-timeout 10 --max-time 75 `
+        "https://qt.mirror.constant.com/$relativeUrl" --output $archive
+    if ($LASTEXITCODE -ne 0) {
+        curl.exe --fail --location --silent --show-error --connect-timeout 10 --max-time 75 `
+            "https://download.qt.io/$relativeUrl" --output $archive
+    }
     if ($LASTEXITCODE -ne 0) { throw "Could not download $archiveStem" }
     if ((Get-FileHash -LiteralPath $archive).Hash -ine $qtSourceHashes[$module]) {
         throw "Qt source checksum mismatch for $archiveStem"

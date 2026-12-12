@@ -68,6 +68,7 @@ jobs:
           Copy-Item -LiteralPath 'docs/rect-quantum-wells.png' -Destination $docs
 
       - name: Prepare corresponding source and license files
+        timeout-minutes: 7
         run: >-
           ./packaging/windows/Prepare-SourcePackage.ps1
           -SourceDirectory "$env:RUNNER_TEMP/RectQuantumWells-source"
@@ -79,7 +80,8 @@ jobs:
         run: |
           $package = Join-Path $env:RUNNER_TEMP 'RectQuantumWells-win64'
           $runtime = Join-Path $env:RUNNER_TEMP 'vc_redist.x64.exe'
-          curl.exe --fail --location --retry 3 'https://aka.ms/vc14/vc_redist.x64.exe' --output $runtime
+          curl.exe --fail --location --retry 2 --connect-timeout 10 --max-time 60 `
+            'https://aka.ms/vc14/vc_redist.x64.exe' --output $runtime
           if ($LASTEXITCODE -ne 0) { throw 'Could not download Microsoft Visual C++ Redistributable' }
           $signature = Get-AuthenticodeSignature -FilePath $runtime
           if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
