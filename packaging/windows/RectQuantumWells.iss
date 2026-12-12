@@ -36,17 +36,46 @@ russian.RuntimeInstallError=Не удалось установить Microsoft V
 [Code]
 const
   RuntimeRestartRequired = 3010;
+  RuntimeRegistryKey = 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64';
 
 var
   RuntimeNeedsRestart: Boolean;
 
+function HasCompatibleRuntime(const RootKey: HKEY; const MinimumVersion: Int64): Boolean;
+var
+  Installed: Cardinal;
+  VersionText: String;
+  InstalledVersion: Int64;
+begin
+  Result := False;
+  if not RegQueryDWordValue(RootKey, RuntimeRegistryKey, 'Installed', Installed) or (Installed <> 1) then
+    Exit;
+  if not RegQueryStringValue(RootKey, RuntimeRegistryKey, 'Version', VersionText) then
+    Exit;
+  if Copy(VersionText, 1, 1) = 'v' then
+    Delete(VersionText, 1, 1);
+  if StrToVersion(VersionText, InstalledVersion) then
+    Result := ComparePackedVersion(InstalledVersion, MinimumVersion) >= 0;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
+  RuntimePath: String;
+  MinimumVersion: Int64;
   ResultCode: Integer;
 begin
   Result := '';
   ExtractTemporaryFile('vc_redist.x64.exe');
-  if not Exec(ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  RuntimePath := ExpandConstant('{tmp}\vc_redist.x64.exe');
+  if not GetPackedVersion(RuntimePath, MinimumVersion) then
+    RaiseException('Microsoft Visual C++ Redistributable version could not be read');
+  if HasCompatibleRuntime(HKLM64, MinimumVersion) or HasCompatibleRuntime(HKLM32, MinimumVersion) then
+  begin
+    Log('Microsoft Visual C++ Redistributable is already up to date');
+    Exit;
+  end;
+
+  if not Exec(RuntimePath, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Result := FmtMessage(CustomMessage('RuntimeInstallError'), [IntToStr(ResultCode)])
   else if ResultCode = RuntimeRestartRequired then
     RuntimeNeedsRestart := True

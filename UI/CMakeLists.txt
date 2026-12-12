@@ -63,5 +63,5 @@ target_link_libraries(QuantumWellsWidgets
         Qt6::Widgets
 )
 
-add_executable(QuantumWellsUI src/main.cpp)
+qt_add_executable(QuantumWellsUI WIN32 src/main.cpp)
 target_link_libraries(QuantumWellsUI PRIVATE QuantumWellsWidgets)
