@@ -6,6 +6,7 @@
 #define RECTQUANTUMWELLS_SINGLEWELLSYSTEM_HPP
 
 #include <memory>
+#include <optional>
 
 #include "QuantumSystem.hpp"
 #include "SingleWellParameters.hpp"
@@ -23,6 +24,7 @@ public:
     explicit SingleWellSystem(SingleWellParameters parameters,
                               std::shared_ptr<const SingleWellSolver> solver =
                                       std::make_shared<const SingleWellSolver>());
+    SingleWellSystem(SingleWellParameters parameters, Constants::UnitSystem unitSystem, SolveOptions options);
 
     [[nodiscard]] double potential(double x) const override;
 
@@ -39,7 +41,8 @@ public:
 private:
     SingleWellParameters m_parameters;
     std::shared_ptr<const SingleWellSolver> m_solver;
-    QuantumProblem m_problem;
+    PotentialProfile m_profile;
+    std::optional<SolveOptions> m_spectrumOptions;
 };
 
 #endif //RECTQUANTUMWELLS_SINGLEWELLSYSTEM_HPP

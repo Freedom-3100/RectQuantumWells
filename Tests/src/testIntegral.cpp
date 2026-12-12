@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <IntegralCalculator.hpp>
 #include <cmath>
+#include <limits>
 #include <numbers> // C++20 для констант pi и e
 
 
@@ -82,4 +83,22 @@ TEST(RungeMethodTest, IntegratesWithAdaptiveAccuracy) {
         return std::sin(x);
     }, simpson);
     EXPECT_NEAR(res, 2.0, eps);
+}
+
+TEST(SimpsonTest, RejectsZeroAndOverflowingPartitionCounts) {
+    const Simpson<double> simpson;
+    const auto function = [](double x) { return x; };
+    EXPECT_THROW(simpson.calc(0.0, 1.0, 0, function), std::invalid_argument);
+    EXPECT_THROW(simpson.calc(0.0, 1.0, std::numeric_limits<std::size_t>::max(), function), std::invalid_argument);
+}
+
+TEST(RungeMethodTest, ReportsWhenThePartitionBudgetIsInsufficient) {
+    const auto function = [](double x) { return std::exp(x); };
+    constexpr double tolerance = 1e-12;
+    constexpr std::size_t partitionLimit = 4;
+    const auto limited = RungeMethod<double>::integrate(0.0, 1.0, tolerance, function,
+                                                        Simpson<double>{}, partitionLimit);
+    EXPECT_EQ(limited.status, RungeMethod<double>::Status::PartitionLimit);
+    EXPECT_EQ(limited.stepsCount, partitionLimit);
+    EXPECT_GT(limited.rungeError, tolerance);
 }

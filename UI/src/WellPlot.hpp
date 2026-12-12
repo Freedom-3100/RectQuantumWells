@@ -1,39 +1,35 @@
-//
-// Created by Mikhail on 06.11.2026.
-//
-
 #ifndef RECTQUANTUMWELLS_WELLPLOT_HPP
 #define RECTQUANTUMWELLS_WELLPLOT_HPP
 
 #include <QWidget>
+#include <optional>
 #include <vector>
 
-#include "QuantumSystem.hpp"
-#include "UnitLabels.hpp"
+#include "Tools.hpp"
 
+class QCPGraph;
 class QCustomPlot;
+struct PlotData;
 
-/**
- * @brief «Учебниковый» график: потенциал V(x), линии уровней E_n
- * и волновые функции psi_n(x), смещённые на высоту своего уровня.
- *
- * Работает с любой QuantumSystem — про конкретные ямы ничего не знает.
- */
 class WellPlot final : public QWidget {
 public:
     explicit WellPlot(QWidget *parent = nullptr);
 
-    void display(const QuantumSystem &system, const std::vector<BoundState> &states, const UnitLabels &units);
-
+    void display(const PlotData &data, Constants::UnitSystem units,
+                 bool selectedOnly = false, int selectedRow = -1);
+    void setUnits(Constants::UnitSystem units);
+    void showCurves(bool selectedOnly, int selectedRow);
     void clear();
 
 private:
-    void addPotential(const QuantumSystem &system, const std::vector<double> &grid);
-
-    void addStates(const std::vector<BoundState> &states, const std::vector<double> &grid, SpatialRange view);
+    void setAxisUnits(Constants::UnitSystem units);
+    void applyCurveVisibility();
 
     QCustomPlot *m_plot;
+    std::vector<QCPGraph *> m_curves;
+    QCPGraph *m_curveLegend = nullptr;
+    Constants::UnitSystem m_units = Constants::UnitSystem::Nano;
+    std::optional<int> m_selectedCurve;
 };
 
-#endif //RECTQUANTUMWELLS_WELLPLOT_HPP
-
+#endif

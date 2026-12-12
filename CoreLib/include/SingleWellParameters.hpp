@@ -9,6 +9,9 @@ struct SingleWellParameters {
     double halfWidth;
 };
 
+/// Builds the profile in the units supplied by the caller.
+[[nodiscard]] PotentialProfile makeSingleWellProfile(const SingleWellParameters &parameters);
+
 [[nodiscard]] QuantumProblem makeSingleWellProblem(const SingleWellParameters &parameters,
                                                    Constants::UnitSystem unitSystem,
                                                    double effectiveMassRatio);

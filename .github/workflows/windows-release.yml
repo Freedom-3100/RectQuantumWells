@@ -1,0 +1,68 @@
+name: Windows Release
+
+"on":
+  workflow_dispatch:
+  push:
+    tags:
+      - "windows-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Qt for MSVC x64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.2"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+
+      - name: Configure Release build
+        run: >-
+          cmake -S . -B build/windows-actions -G "Visual Studio 17 2022" -A x64
+          "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" -DBUILD_UI=ON -DBUILD_TESTS=OFF
+
+      - name: Build QuantumWellsUI
+        run: cmake --build build/windows-actions --config Release --target QuantumWellsUI --parallel
+
+      - name: Collect application and Qt dependencies
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'RectQuantumWells-win64'
+          New-Item -ItemType Directory -Path $package | Out-Null
+          Copy-Item -LiteralPath 'build/windows-actions/UI/Release/QuantumWellsUI.exe' -Destination $package
+
+          $executable = Join-Path $package 'QuantumWellsUI.exe'
+          $deployQt = Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe'
+          & $deployQt --release --no-compiler-runtime $executable
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          $requiredFiles = @('QuantumWellsUI.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'platforms/qwindows.dll')
+          foreach ($file in $requiredFiles) {
+            if (-not (Test-Path -LiteralPath (Join-Path $package $file) -PathType Leaf)) {
+              throw "Missing package file $file"
+            }
+          }
+
+          Copy-Item -LiteralPath 'README.md' -Destination $package
+          $docs = Join-Path $package 'docs'
+          New-Item -ItemType Directory -Path $docs | Out-Null
+          Copy-Item -LiteralPath 'docs/rect-quantum-wells.png' -Destination $docs
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v7
+        with:
+          name: RectQuantumWells-win64
+          path: ${{ runner.temp }}/RectQuantumWells-win64/
+          if-no-files-found: error

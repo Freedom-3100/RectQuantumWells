@@ -26,8 +26,7 @@ target_link_libraries(QCustomPlot PUBLIC Qt6::Widgets Qt6::PrintSupport)
 set_target_properties(QCustomPlot PROPERTIES AUTOMOC ON)
 
 
-add_executable(QuantumWellsUI
-        src/main.cpp
+add_library(QuantumWellsWidgets STATIC
         src/MainWindow.cpp
         src/MainWindow.hpp
         src/ParametersPanel.cpp
@@ -39,17 +38,26 @@ add_executable(QuantumWellsUI
         src/SystemDescriptor.hpp
         src/SingleWellDescriptor.cpp
         src/SingleWellDescriptor.hpp
+        src/DoubleWellDescriptor.cpp
+        src/DoubleWellDescriptor.hpp
+        src/SolvedProblem.hpp
         src/SystemRegistry.cpp
         src/SystemRegistry.hpp
         src/PlotSampling.hpp
+        src/PlotData.cpp
+        src/PlotData.hpp
         src/UnitLabels.hpp
         src/UiConfig.hpp
 )
-set_target_properties(QuantumWellsUI PROPERTIES AUTOMOC ON)
+set_target_properties(QuantumWellsWidgets PROPERTIES AUTOMOC ON)
 
-target_link_libraries(QuantumWellsUI
-        PRIVATE
+target_include_directories(QuantumWellsWidgets PUBLIC src)
+target_link_libraries(QuantumWellsWidgets
+        PUBLIC
         CoreLib::CoreLib
         QCustomPlot
         Qt6::Widgets
 )
+
+add_executable(QuantumWellsUI src/main.cpp)
+target_link_libraries(QuantumWellsUI PRIVATE QuantumWellsWidgets)

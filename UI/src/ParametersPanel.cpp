@@ -1,135 +1,187 @@
-//
-// Created by Mikhail on 06.11.2026.
-//
-
 #include "ParametersPanel.hpp"
 
 #include <QDoubleSpinBox>
-#include <QDoubleValidator>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLocale>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <algorithm>
+#include <numeric>
 
 #include "UiConfig.hpp"
+#include "UnitLabels.hpp"
 
 namespace {
-    /**
-     * @brief Числовое поле, поддерживающее как обычную ('10.5'), так и экспоненциальную ('1.602e-18') запись.
-     *
-     * Позволяет комфортно работать во всех четырех системах единиц: Nano, AtomicUnits, CGS и SI.
-     */
+    constexpr auto NANO = Constants::UnitSystem::Nano;
+
     class ScientificSpinBox final : public QDoubleSpinBox {
     public:
-        explicit ScientificSpinBox(const int significantDigits, QWidget *parent = nullptr)
-            : QDoubleSpinBox(parent), m_significantDigits(significantDigits) {
+        ScientificSpinBox() {
             setDecimals(UiConfig::SPINBOX_INTERNAL_DECIMALS);
             setLocale(QLocale::c());
+            setKeyboardTracking(false);
         }
 
     protected:
-        [[nodiscard]] QString textFromValue(const double value) const override {
-            return QString::number(value, 'g', m_significantDigits);
+        QString textFromValue(double value) const override {
+            return locale().toString(value, 'g', QLocale::FloatingPointShortest);
         }
 
-        [[nodiscard]] double valueFromText(const QString &text) const override {
-            QString cleaned = text;
-            if (!suffix().isEmpty() && cleaned.endsWith(suffix())) {
-                cleaned.chop(suffix().size());
-            }
-            return cleaned.trimmed().toDouble();
+        double valueFromText(const QString &text) const override {
+            return numberText(text).toDouble();
         }
 
-        QValidator::State validate(QString &text, int &pos) const override {
-            QString copy = text;
-            if (!suffix().isEmpty() && copy.endsWith(suffix())) {
-                copy.chop(suffix().size());
-            }
-            copy = copy.trimmed();
-            if (copy.isEmpty() || copy == QStringLiteral("-") || copy == QStringLiteral("+") ||
-                copy.endsWith(QLatin1Char('e'), Qt::CaseInsensitive) ||
-                copy.endsWith(QStringLiteral("e-"), Qt::CaseInsensitive) ||
-                copy.endsWith(QStringLiteral("e+"), Qt::CaseInsensitive)) {
+        QValidator::State validate(QString &text, int &) const override {
+            const QString number = numberText(text);
+            if (number.isEmpty() || number == QStringLiteral("-") || number == QStringLiteral("+") ||
+                number.endsWith(QLatin1Char('e'), Qt::CaseInsensitive) ||
+                number.endsWith(QStringLiteral("e-"), Qt::CaseInsensitive) ||
+                number.endsWith(QStringLiteral("e+"), Qt::CaseInsensitive)) {
                 return QValidator::Intermediate;
             }
+
             bool ok = false;
-            const double val = copy.toDouble(&ok);
-            if (!ok) {
+            const double value = number.toDouble(&ok);
+            if (!ok || !std::isfinite(value)) {
                 return QValidator::Invalid;
             }
-            if (val >= minimum() && val <= maximum()) {
-                return QValidator::Acceptable;
-            }
-            return QValidator::Intermediate;
+            return value >= minimum() && value <= maximum() ? QValidator::Acceptable : QValidator::Intermediate;
         }
 
     private:
-        int m_significantDigits;
+        QString numberText(QString text) const {
+            if (!suffix().isEmpty() && text.endsWith(suffix())) {
+                text.chop(suffix().size());
+            }
+            return text.trimmed();
+        }
     };
 
-    // Линейное отображение значения параметра на позицию слайдера [0, SLIDER_RESOLUTION] и обратно
-    int toSliderPosition(const ParameterSpec &spec, const double value) {
-        const double fraction = std::clamp((value - spec.minimum) / (spec.maximum - spec.minimum), 0.0, 1.0);
-        return qRound(fraction * UiConfig::SLIDER_RESOLUTION);
-    }
+    class SliderScale {
+    public:
+        explicit SliderScale(const ParameterSpec &spec)
+            : m_minimum(spec.minimum),
+              m_maximum(spec.maximum),
+              m_step(std::max(spec.step, (m_maximum - m_minimum) / UiConfig::MAX_SLIDER_STEPS)),
+              m_steps(static_cast<int>(std::clamp(std::ceil((m_maximum - m_minimum) / m_step),
+                                                  1.0, static_cast<double>(UiConfig::MAX_SLIDER_STEPS)))) {}
 
-    double fromSliderPosition(const ParameterSpec &spec, const int position) {
-        const double fraction = static_cast<double>(position) / UiConfig::SLIDER_RESOLUTION;
-        return spec.minimum + fraction * (spec.maximum - spec.minimum);
+        [[nodiscard]] int steps() const { return m_steps; }
+
+        [[nodiscard]] double value(int position) const {
+            return position == m_steps ? m_maximum : std::fma(m_step, position, m_minimum);
+        }
+
+        [[nodiscard]] int position(double canonical) const {
+            if (canonical >= std::midpoint(value(m_steps - 1), m_maximum)) {
+                return m_steps;
+            }
+            return std::clamp(qRound((canonical - m_minimum) / m_step), 0, m_steps - 1);
+        }
+
+    private:
+        double m_minimum;
+        double m_maximum;
+        double m_step;
+        int m_steps;
+    };
+
+    QString parameterUnit(ParameterDimension dimension, Constants::UnitSystem units) {
+        const auto labels = unitLabels(units);
+        switch (dimension) {
+            case ParameterDimension::Energy: return labels.energy;
+            case ParameterDimension::Length: return labels.length;
+            case ParameterDimension::Dimensionless: return {};
+        }
+        return {};
     }
 }
 
 ParametersPanel::ParametersPanel(QWidget *parent)
     : QGroupBox(QStringLiteral("Параметры"), parent),
-      m_layout(new QFormLayout(this)) {
-}
+      m_layout(new QFormLayout(this)) {}
 
-void ParametersPanel::setParameters(const std::vector<ParameterSpec> &specs,
-                                    const ParameterValues &initialValues) {
+void ParametersPanel::setParameters(const std::vector<ParameterSpec> &specs, const ParameterValues &canonicalValues,
+                                    Constants::UnitSystem units) {
+    const QSignalBlocker blocker(this);
+    m_setters.clear();
     while (m_layout->rowCount() > 0) {
         m_layout->removeRow(0);
     }
-    m_inputs.clear();
-    m_specs = specs;
-
     for (const auto &spec: specs) {
-        const double value = initialValues.contains(spec.key)
-                                 ? std::clamp(initialValues.value(spec.key), spec.minimum, spec.maximum)
-                                 : spec.defaultValue;
-        addInput(spec, value);
+        addInput(spec, requireParameter(canonicalValues, spec.key), units);
     }
 }
 
-ParameterValues ParametersPanel::values() const {
-    ParameterValues result;
-    for (const auto &input: m_inputs) {
-        result.insert(input.spec.key, input.spinBox->value());
+void ParametersPanel::setParameterValue(const QString &key, double canonicalValue) {
+    const auto setter = m_setters.constFind(key);
+    if (setter != m_setters.cend()) {
+        setter.value()(canonicalValue);
     }
-    return result;
 }
 
-void ParametersPanel::addInput(const ParameterSpec &spec, const double initialValue) {
-    auto *spinBox = new ScientificSpinBox(spec.significantDigits);
-    spinBox->setRange(spec.minimum, spec.maximum);
-    spinBox->setSingleStep(spec.step);
-    spinBox->setSuffix(QStringLiteral(" ") + spec.unit);
-    spinBox->setValue(initialValue);
+void ParametersPanel::addInput(const ParameterSpec &spec, double canonicalValue, Constants::UnitSystem units) {
+    const auto toDisplay = [dimension = spec.dimension, units](double value) {
+        return convertParameterValue(value, dimension, NANO, units);
+    };
+
+    auto *spinBox = new ScientificSpinBox;
+    spinBox->setObjectName(spec.key);
+    spinBox->setRange(toDisplay(spec.minimum), toDisplay(spec.maximum));
+    spinBox->setSingleStep(toDisplay(spec.step));
+    const QString unit = parameterUnit(spec.dimension, units);
+    if (!unit.isEmpty()) {
+        spinBox->setSuffix(QStringLiteral(" ") + unit);
+    }
+    spinBox->setValue(toDisplay(canonicalValue));
 
     auto *slider = new QSlider(Qt::Horizontal);
-    slider->setRange(0, UiConfig::SLIDER_RESOLUTION);
-    slider->setValue(toSliderPosition(spec, initialValue));
+    slider->setObjectName(spec.key + QStringLiteral("Slider"));
+    const SliderScale scale(spec);
+    slider->setRange(0, scale.steps());
+    slider->setTracking(false);
+    slider->setValue(scale.position(canonicalValue));
 
-    // Поле -> слайдер (без обратной связи) и уведомление об изменении
-    connect(spinBox, &QDoubleSpinBox::valueChanged, this, [this, spec, slider](const double value) {
-        const QSignalBlocker blocker(slider);
-        slider->setValue(toSliderPosition(spec, value));
-        emit parametersChanged();
+    connect(slider, &QSlider::sliderPressed, this, [this] { emit sliderDraggingChanged(true); });
+    m_setters.insert(spec.key, [spinBox, slider, scale, toDisplay](double value) {
+        const QSignalBlocker spinBlocker(spinBox);
+        const QSignalBlocker sliderBlocker(slider);
+        spinBox->setValue(toDisplay(value));
+        slider->setValue(scale.position(value));
     });
-    // Слайдер -> поле (поле само сообщит об изменении)
-    connect(slider, &QSlider::valueChanged, spinBox, [spec, spinBox](const int position) {
-        spinBox->setValue(fromSliderPosition(spec, position));
+    connect(slider, &QSlider::sliderMoved, this, [this, key = spec.key, spinBox, scale, toDisplay](int position) {
+        const double canonical = scale.value(position);
+        const QSignalBlocker blocker(spinBox);
+        spinBox->setValue(toDisplay(canonical));
+        emit parameterPreviewed(key, canonical);
+    });
+
+    connect(spinBox, &QDoubleSpinBox::valueChanged, this, [this, spec, units, slider, spinBox, scale](double value) {
+        const double canonical = value == spinBox->minimum() ? spec.minimum :
+                                 value == spinBox->maximum() ? spec.maximum :
+                                 std::clamp(convertParameterValue(value, spec.dimension, units, NANO),
+                                            spec.minimum, spec.maximum);
+        const QSignalBlocker blocker(slider);
+        slider->setValue(scale.position(canonical));
+        emit parameterChanged(spec.key, canonical);
+    });
+    const auto commitSlider = [this, key = spec.key, spinBox, scale, toDisplay](int position) {
+        const double canonical = scale.value(position);
+        const QSignalBlocker blocker(spinBox);
+        spinBox->setValue(toDisplay(canonical));
+        emit parameterChanged(key, canonical);
+    };
+    connect(slider, &QSlider::valueChanged, this, commitSlider);
+    connect(slider, &QSlider::sliderReleased, this, [this, slider, commitSlider] {
+        // With tracking off, Qt can emit sliderReleased before committing the position.
+        const int position = slider->sliderPosition();
+        if (slider->value() != position) {
+            const QSignalBlocker blocker(slider);
+            slider->setValue(position);
+            commitSlider(position);
+        }
+        emit sliderDraggingChanged(false);
     });
 
     auto *row = new QWidget;
@@ -137,7 +189,5 @@ void ParametersPanel::addInput(const ParameterSpec &spec, const double initialVa
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->addWidget(slider, 1);
     rowLayout->addWidget(spinBox);
-
     m_layout->addRow(spec.label, row);
-    m_inputs.push_back({spec, spinBox, slider});
 }

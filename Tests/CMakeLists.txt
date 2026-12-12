@@ -20,6 +20,7 @@ add_executable(CoreLibTests
         src/testSingleWell.cpp
         src/testPotentialProfile.cpp
         src/testSpectrumSolver.cpp
+        src/testBoundSpectrum.cpp
 )
 
 target_link_libraries(CoreLibTests
@@ -30,3 +31,10 @@ target_link_libraries(CoreLibTests
 
 include(GoogleTest)
 gtest_discover_tests(CoreLibTests)
+
+if(TARGET QuantumWellsWidgets)
+    add_executable(QuantumWellsUiTests src/testUi.cpp)
+    target_link_libraries(QuantumWellsUiTests PRIVATE QuantumWellsWidgets GTest::gtest)
+    add_test(NAME QuantumWellsUiTests COMMAND QuantumWellsUiTests)
+    set_tests_properties(QuantumWellsUiTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

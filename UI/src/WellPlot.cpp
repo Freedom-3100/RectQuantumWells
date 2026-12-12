@@ -1,43 +1,74 @@
-//
-// Created by Mikhail on 06.11.2026.
-//
-
 #include "WellPlot.hpp"
 
 #include <QVBoxLayout>
-#include <algorithm>
-#include <cmath>
+#include <numeric>
+#include <set>
 
-#include "PlotSampling.hpp"
+#include "PlotData.hpp"
 #include "UiConfig.hpp"
+#include "UnitLabels.hpp"
 #include "qcustomplot.h"
 
 namespace {
-    QColor stateColor(const EnergyLevel &level) {
-        return level.isEven ? UiConfig::EVEN_STATE_COLOR : UiConfig::ODD_STATE_COLOR;
-    }
+    // Keep coordinates in nm/eV. Choose readable ticks in the display units,
+    // then map their positions to the same coordinates as the graph data.
+    class DisplayUnitTicker final : public QCPAxisTicker {
+    public:
+        explicit DisplayUnitTicker(double scale) : m_scale(scale) {}
 
-    /// Среднее расстояние между соседними уровнями (для одного уровня — расстояние до границы E = 0)
-    double meanLevelSpacing(const std::vector<BoundState> &states) {
-        if (states.size() > 1) {
-            const double spread = states.back().level.energy - states.front().level.energy;
-            return spread / static_cast<double>(states.size() - 1);
-        }
-        return std::abs(states.front().level.energy);
-    }
-
-    /// Максимум |psi| по всем состояниям на сетке
-    double maxAbsPsi(const std::vector<BoundState> &states, const std::vector<double> &grid) {
-        double result = 0.0;
-        for (const auto &state: states) {
-            if (!state.psi) {
-                continue;
+        void generate(const QCPRange &range, const QLocale &locale, QChar format, int precision,
+                      QVector<double> &ticks, QVector<double> *subTicks, QVector<QString> *labels) override {
+            const QCPRange displayRange{range.lower * m_scale, range.upper * m_scale};
+            QCPAxisTicker::generate(displayRange, locale, format, precision, ticks, subTicks, labels);
+            for (double &tick: ticks) {
+                tick /= m_scale;
             }
-            for (const double x: grid) {
-                result = std::max(result, std::abs(state.psi(x)));
+            if (subTicks) {
+                for (double &tick: *subTicks) {
+                    tick /= m_scale;
+                }
             }
         }
-        return result;
+
+    private:
+        const double m_scale;
+    };
+
+    QColor stateColor(std::optional<Parity> parity) {
+        if (!parity) {
+            return UiConfig::UNKNOWN_PARITY_COLOR;
+        }
+        return *parity == Parity::Even ? UiConfig::EVEN_STATE_COLOR : UiConfig::ODD_STATE_COLOR;
+    }
+
+    QString levelLabel(std::optional<Parity> parity) {
+        if (!parity) {
+            return QStringLiteral("Уровни без чётности");
+        }
+        return *parity == Parity::Even ? QStringLiteral("Чётные уровни") : QStringLiteral("Нечётные уровни");
+    }
+
+    QPen levelPen(std::optional<Parity> parity) {
+        QPen pen(stateColor(parity), UiConfig::LEVEL_LINE_WIDTH, Qt::DashLine);
+        if (parity == Parity::Odd) {
+            // Offset the dashes so coincident levels can show both colors.
+            const auto pattern = pen.dashPattern();
+            const double period = std::accumulate(pattern.cbegin(), pattern.cend(), 0.0);
+            pen.setDashOffset(period / 2.0);
+        }
+        return pen;
+    }
+
+    QCPGraph *addGraph(QCustomPlot &plot, const QSharedPointer<QCPGraphDataContainer> &data,
+                       const QString &name, const QPen &pen, bool showInLegend) {
+        auto *graph = plot.addGraph();
+        graph->setData(data);
+        graph->setPen(pen);
+        graph->setName(name);
+        if (showInLegend) {
+            graph->addToLegend();
+        }
+        return graph;
     }
 }
 
@@ -48,95 +79,98 @@ WellPlot::WellPlot(QWidget *parent)
     layout->addWidget(m_plot);
 
     m_plot->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
-    // Формат "gb" автоматически выводит обычные числа для Нано/Атомных и красивые степени 10^-18 для СИ/СГС
-    m_plot->xAxis->setNumberFormat(QStringLiteral("gb"));
-    m_plot->xAxis->setNumberPrecision(UiConfig::AXIS_NUMBER_PRECISION);
-    m_plot->yAxis->setNumberFormat(QStringLiteral("gb"));
-    m_plot->yAxis->setNumberPrecision(UiConfig::AXIS_NUMBER_PRECISION);
+    m_plot->setNoAntialiasingOnDrag(true);
+    m_plot->setAutoAddPlottableToLegend(false);
+    m_plot->legend->setVisible(true);
+    for (auto *axis: {m_plot->xAxis, m_plot->yAxis}) {
+        axis->setNumberFormat(QStringLiteral("gb"));
+        axis->setNumberPrecision(UiConfig::AXIS_NUMBER_PRECISION);
+    }
+    setAxisUnits(m_units);
 }
 
 void WellPlot::clear() {
+    m_curves.clear();
+    m_curveLegend = nullptr;
     m_plot->clearGraphs();
     m_plot->replot();
 }
 
-void WellPlot::display(const QuantumSystem &system, const std::vector<BoundState> &states, const UnitLabels &units) {
+void WellPlot::display(const PlotData &data, Constants::UnitSystem units,
+                       bool selectedOnly, int selectedRow) {
+    m_curveLegend = nullptr;
     m_plot->clearGraphs();
 
-    // Видимая область по x: область потенциала с запасом по краям, чтобы были видны хвосты psi
-    const SpatialRange support = system.potentialSupport();
-    const double xMargin = support.length() * UiConfig::X_MARGIN_FRACTION;
-    const SpatialRange view{support.left - xMargin, support.right + xMargin};
+    addGraph(*m_plot, data.potential, QStringLiteral("Потенциал V(x)"),
+             QPen(UiConfig::POTENTIAL_COLOR, UiConfig::POTENTIAL_LINE_WIDTH), true);
 
-    const auto grid = PlotSampling::makeGrid(view, UiConfig::PLOT_SAMPLES_COUNT,
-                                             system.potentialDiscontinuities());
-
-    addPotential(system, grid);
-    addStates(states, grid, view);
-
-    // Видимая область по энергии: от дна ямы до E = 0 с запасом
-    const double depth = -system.potentialMinimum();
-    const double energyMargin = depth * UiConfig::ENERGY_MARGIN_FRACTION;
-
-    m_plot->xAxis->setLabel(QStringLiteral("x, ") + units.length);
-    m_plot->yAxis->setLabel(QStringLiteral("E, ") + units.energy);
-    m_plot->xAxis->setRange(view.left, view.right);
-    m_plot->yAxis->setRange(system.potentialMinimum() - energyMargin, energyMargin);
-    m_plot->replot();
-}
-
-void WellPlot::addPotential(const QuantumSystem &system, const std::vector<double> &grid) {
-    QVector<double> xs;
-    QVector<double> vs;
-    xs.reserve(static_cast<qsizetype>(grid.size()));
-    vs.reserve(static_cast<qsizetype>(grid.size()));
-    for (const double x: grid) {
-        xs.push_back(x);
-        vs.push_back(system.potential(x));
+    std::set<std::optional<Parity>> legendParities;
+    for (const auto &level: data.levels) {
+        if (level.energy) {
+            const bool showInLegend = legendParities.insert(level.parity).second;
+            addGraph(*m_plot, level.energy, levelLabel(level.parity), levelPen(level.parity), showInLegend);
+        }
     }
 
-    QCPGraph *graph = m_plot->addGraph();
-    graph->setData(xs, vs, true);
-    graph->setPen(QPen(UiConfig::POTENTIAL_COLOR, UiConfig::POTENTIAL_LINE_WIDTH));
+    m_curves.assign(data.levels.size(), nullptr);
+    for (std::size_t i = 0; i < data.levels.size(); ++i) {
+        const auto &level = data.levels[i];
+        if (level.curve) {
+            m_curves[i] = addGraph(*m_plot, level.curve, QStringLiteral("Масштабированная ψ(x)"),
+                                   QPen(stateColor(level.parity), UiConfig::PSI_LINE_WIDTH), false);
+        }
+    }
+
+    if (m_units != units) {
+        setAxisUnits(units);
+    }
+    m_plot->xAxis->setRange(data.xRange);
+    m_plot->yAxis->setRange(data.yRange);
+    m_selectedCurve = selectedOnly ? std::optional{selectedRow} : std::nullopt;
+    applyCurveVisibility();
+    m_plot->replot(QCustomPlot::rpQueuedRefresh);
 }
 
-void WellPlot::addStates(const std::vector<BoundState> &states, const std::vector<double> &grid,
-                         const SpatialRange view) {
-    if (states.empty()) {
+void WellPlot::setUnits(Constants::UnitSystem units) {
+    if (m_units != units) {
+        setAxisUnits(units);
+        m_plot->replot();
+    }
+}
+
+void WellPlot::setAxisUnits(Constants::UnitSystem units) {
+    m_units = units;
+    const auto labels = unitLabels(units);
+    m_plot->xAxis->setLabel(QStringLiteral("x, ") + labels.length);
+    m_plot->yAxis->setLabel(QStringLiteral("V(x), E, ") + labels.energy);
+    m_plot->xAxis->setTicker(QSharedPointer<DisplayUnitTicker>::create(Constants::Convert::lengthFromNano(1.0, units)));
+    m_plot->yAxis->setTicker(QSharedPointer<DisplayUnitTicker>::create(Constants::Convert::energyFromNano(1.0, units)));
+}
+
+void WellPlot::showCurves(bool selectedOnly, int selectedRow) {
+    const std::optional<int> requested = selectedOnly ? std::optional{selectedRow} : std::nullopt;
+    if (m_selectedCurve == requested) {
         return;
     }
+    m_selectedCurve = requested;
+    applyCurveVisibility();
+    m_plot->replot();
+}
 
-    // Общий масштаб для всех psi: сохраняет их относительные амплитуды
-    const double maxPsi = maxAbsPsi(states, grid);
-    const bool canScalePsi = maxPsi > 0.0;
-    const double psiScale = canScalePsi ? UiConfig::PSI_AMPLITUDE_FRACTION * meanLevelSpacing(states) / maxPsi : 0.0;
-
-    QVector<double> xs;
-    xs.reserve(static_cast<qsizetype>(grid.size()));
-    for (const double x: grid) {
-        xs.push_back(x);
+void WellPlot::applyCurveVisibility() {
+    if (m_curveLegend) {
+        m_curveLegend->removeFromLegend();
+        m_curveLegend = nullptr;
     }
-
-    for (const auto &state: states) {
-        const double energy = state.level.energy;
-
-        // Горизонтальная линия уровня
-        QCPGraph *levelLine = m_plot->addGraph();
-        levelLine->setData({view.left, view.right}, {energy, energy}, true);
-        levelLine->setPen(QPen(UiConfig::LEVEL_LINE_COLOR, UiConfig::LEVEL_LINE_WIDTH, Qt::DashLine));
-
-        if (!canScalePsi || !state.psi) {
-            continue;
+    for (std::size_t i = 0; i < m_curves.size(); ++i) {
+        if (auto *curve = m_curves[i]) {
+            const bool visible = !m_selectedCurve ||
+                                 (*m_selectedCurve >= 0 && i == static_cast<std::size_t>(*m_selectedCurve));
+            curve->setVisible(visible);
+            if (visible && !m_curveLegend) {
+                curve->addToLegend();
+                m_curveLegend = curve;
+            }
         }
-
-        // psi_n(x), смещённая на E_n
-        QVector<double> ys;
-        ys.reserve(xs.size());
-        for (const double x: grid) {
-            ys.push_back(energy + psiScale * state.psi(x));
-        }
-        QCPGraph *psiGraph = m_plot->addGraph();
-        psiGraph->setData(xs, ys, true);
-        psiGraph->setPen(QPen(stateColor(state.level), UiConfig::PSI_LINE_WIDTH));
     }
 }

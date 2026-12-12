@@ -4,49 +4,89 @@
 
 #ifndef RECTQUANTUMWELLS_ROOTBRACKETFINDER_HPP
 #define RECTQUANTUMWELLS_ROOTBRACKETFINDER_HPP
-#include <concepts>
+
+#include <cmath>
+#include <cstddef>
 #include <functional>
+#include <limits>
+#include <optional>
+#include <utility>
 #include <vector>
 
-template<typename T> requires std::floating_point<T>
+#include "RootSearchTypes.hpp"
+
+template<std::floating_point T>
+struct RootScanResult {
+    RootScanStatus status = RootScanStatus::Finished;
+    std::vector<RootInterval<T>> intervals;
+    std::optional<RootInterval<T>> stoppedAt;
+};
+
+template<std::floating_point T>
 class RootBracketFinder {
 public:
-    struct Interval {
-        T left;
-        T right;
-    };
-
-    static std::vector<Interval> findIntervals(const std::function<T(T)> &func, T left, T right, T requestedStep) {
-        if (left > right)
+    /// Reports grid candidates. A cell can hide multiple roots or a root without a sign change.
+    /// maxSteps limits the number of grid cells. A completed scan evaluates maxSteps + 1 points at most.
+    [[nodiscard]] static RootScanResult<T> findIntervals(const std::function<T(T)> &function, T left, T right,
+                                                         T requestedStep, std::size_t maxSteps) {
+        if (!function || !std::isfinite(left) || !std::isfinite(right) || left == right ||
+            !std::isfinite(requestedStep) || requestedStep <= T{0} || maxSteps == 0) {
+            return {RootScanStatus::InvalidInput, {}, std::nullopt};
+        }
+        if (left > right) {
             std::swap(left, right);
+        }
 
-        if (left == right || requestedStep <= 0.0)
-            return {};
+        // Halve the endpoints only when their difference could overflow.
+        const bool widthMayOverflow = left < T{0} && right >= std::numeric_limits<T>::max() + left;
+        const T widthInSteps = widthMayOverflow
+            ? ((right / T{2} - left / T{2}) / requestedStep) * T{2}
+            : (right - left) / requestedStep;
+        const T requestedCount = std::ceil(widthInSteps);
+        const T sizeLimit = std::ldexp(T{1}, std::numeric_limits<std::size_t>::digits);
+        if (requestedCount >= sizeLimit) {
+            return {RootScanStatus::BudgetExceeded, {}, RootInterval<T>{left, right}};
+        }
+        const auto steps = requestedCount > T{0} ? static_cast<std::size_t>(requestedCount) : std::size_t{1};
+        if (steps > maxSteps) {
+            return {RootScanStatus::BudgetExceeded, {}, RootInterval<T>{left, right}};
+        }
 
-        auto stepsCount = static_cast<size_t>(std::ceil((right - left) / requestedStep));
-        if (stepsCount == 0)
-            stepsCount = 1;
+        RootScanResult<T> result;
+        T previous = left;
+        T previousValue = function(previous);
+        if (!std::isfinite(previousValue)) {
+            return {RootScanStatus::NonFiniteValue, {}, RootInterval<T>{previous, previous}};
+        }
+        if (previousValue == T{0}) {
+            result.intervals.push_back({previous, previous});
+        }
 
-        T actualStep = (right - left) / stepsCount;
-        std::vector<Interval> intervals;
-
-        T xPrev = left;
-        T fPrev = func(xPrev);
-        for (size_t i = 1; i <= stepsCount; ++i) {
-            T xCurr = (i == stepsCount) ? right : left + static_cast<T>(i) * actualStep;
-            T fCurr = func(xCurr);
-
-            if (fPrev * fCurr < static_cast<T>(0) || fCurr == static_cast<T>(0)) {
-                intervals.push_back({xPrev, xCurr});
-            } else if (i == 1 && fPrev == static_cast<T>(0)) {
-                intervals.push_back({xPrev, xCurr});
+        for (std::size_t i = 0; i < steps; ++i) {
+            const T fraction = static_cast<T>(i + 1) / static_cast<T>(steps);
+            const T current = std::lerp(left, right, fraction);
+            if (!(current > previous) || (current == right && i + 1 < steps)) {
+                result.status = RootScanStatus::PrecisionLimit;
+                result.stoppedAt = RootInterval<T>{previous, current};
+                return result;
+            }
+            const T value = function(current);
+            if (!std::isfinite(value)) {
+                result.status = RootScanStatus::NonFiniteValue;
+                result.stoppedAt = RootInterval<T>{previous, current};
+                return result;
+            }
+            if (value == T{0}) {
+                result.intervals.push_back({current, current});
+            } else if (previousValue != T{0} && std::signbit(previousValue) != std::signbit(value)) {
+                result.intervals.push_back({previous, current});
             }
 
-            xPrev = xCurr;
-            fPrev = fCurr;
+            previous = current;
+            previousValue = value;
         }
-        return intervals;
+        return result;
     }
 };
 
-#endif //RECTQUANTUMWELLS_ROOTBRACKETFINDER_HPP
+#endif // RECTQUANTUMWELLS_ROOTBRACKETFINDER_HPP

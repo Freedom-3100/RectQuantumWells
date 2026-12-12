@@ -5,6 +5,7 @@
 #ifndef RECTQUANTUMWELLS_POTENTIALPROFILE_HPP
 #define RECTQUANTUMWELLS_POTENTIALPROFILE_HPP
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,8 @@
 class PotentialProfile {
 public:
     explicit PotentialProfile(std::vector<Segment> iSegments);
+
+    [[nodiscard]] std::span<const Segment> segments() const { return _segments; }
 
     [[nodiscard]] std::vector<Segment> GetSegments(double iStart, double iLength) const;
 

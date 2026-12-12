@@ -7,13 +7,9 @@
 Segment::Segment(
     const double iLeftBoard,
     const double iRightBoard,
-    const double iPotentialValue,
-    const double iValTol,
-    const double iLinTol) : _leftBoard(iLeftBoard),
-                            _rightBoard(iRightBoard),
-                            _potentialValue(iPotentialValue),
-                            _valTol(iValTol),
-                            _linTol(iLinTol) {
+    const double iPotentialValue) : _leftBoard(iLeftBoard),
+                                    _rightBoard(iRightBoard),
+                                    _potentialValue(iPotentialValue) {
 }
 
 double Segment::GetLeftBoard() const {
@@ -26,14 +22,6 @@ double Segment::GetRightBoard() const {
 
 double Segment::GetPotentialValue() const {
     return _potentialValue;
-}
-
-double Segment::GetValTol() const {
-    return _valTol;
-}
-
-double Segment::GetLinTol() const {
-    return _linTol;
 }
 
 void Segment::SetPotentialValue(const double iPotentialValue) {
